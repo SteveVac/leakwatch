@@ -15,10 +15,11 @@ const MAX_BODY = 1000;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    const isStatsHost = !env.STATS_HOST || url.hostname === env.STATS_HOST;
+    // ROLE: "stats" serves /api, /admin, /hooks only; "trap" serves only the bait APIs; "all" (local dev) serves both.
+    const role = env.ROLE || "all";
 
     try {
-      if (isStatsHost) {
+      if (role !== "trap") {
         const p = url.pathname;
         if (p.startsWith("/api/")) {
           if (request.method === "OPTIONS") return cors(env, new Response(null, { status: 204 }));
@@ -29,8 +30,8 @@ export default {
         }
         if (p === "/admin/tokens" && request.method === "POST") return registerTokens(request, env);
         if (p === "/hooks/canarytoken" && request.method === "POST") return canaryHook(request, env, url);
-        // With a dedicated STATS_HOST, nothing else lives there.
-        if (env.STATS_HOST) return json({ error: "not found" }, 404);
+        // The stats worker exposes nothing else.
+        if (role === "stats") return json({ error: "not found" }, 404);
       }
       return await trap(request, env, ctx, url);
     } catch (err) {

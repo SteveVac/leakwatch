@@ -3,8 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "wrangler dev --var ROLE:all",
+    "deploy:trap": "wrangler deploy",
+    "deploy:stats": "wrangler deploy --env stats",
+    "deploy": "wrangler deploy && wrangler deploy --env stats",
     "db:init:local": "wrangler d1 execute leakwatch --local --file=schema.sql",
     "db:init": "wrangler d1 execute leakwatch --remote --file=schema.sql"
   },

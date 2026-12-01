@@ -51,52 +51,44 @@ dashboard/   static live dashboard (GitHub Pages). Open with ?demo to preview wi
 
 ## Setup
 
-You need: a Cloudflare account (free tier is enough), a domain on Cloudflare, Node 18+, Python 3.10+, and a **separate GitHub account** for the bait repos.
+Everything runs on free tiers: Cloudflare Workers + D1 on `*.workers.dev` (no domain, no card), GitHub Pages, canarytokens.org. You need Node 18+, Python 3.10+, and a **separate GitHub account** for the bait repos.
 
-### 1. Domains
+### 1. Cloudflare account and workers.dev name
 
-Pick two hostnames, both routed to the worker:
+Sign up at dash.cloudflare.com (free). Your account gets one workers.dev subdomain. Pick one that looks like a startup, not your name, e.g. `nimbuscloud`. The collector is deployed as two workers sharing one database:
 
-- a **bait host** that looks like an unrelated startup, e.g. `api.nimbusapi.dev` and `llm.nimbusapi.dev`
-- a **stats host** for the dashboard, e.g. `stats.yourname.dev`
+- **trap** `nimbus-api.<sub>.workers.dev`: the bait API that the leaked code points at
+- **stats** `leakwatch-stats.<sub>.workers.dev`: the dashboard API, webhook and admin endpoint
 
-Keep them on different domains, so nobody poking at the bait host can discover the stats API.
+Keeping them on separate workers means nobody poking at the bait API can discover the stats API.
 
-### 2. Collector
+### 2. Deploy the collector (one command)
 
 ```bash
 cd collector
-npm install
-npx wrangler login
-npx wrangler d1 create leakwatch          # paste the database_id into wrangler.toml
-npm run db:init
-npx wrangler secret put ADMIN_TOKEN        # long random string
-npx wrangler secret put CANARY_WEBHOOK_SECRET
+npx wrangler login                 # or: export CLOUDFLARE_API_TOKEN=... (template "Edit Cloudflare Workers" + Account/D1/Edit)
+./setup.sh nimbuscloud
 ```
 
-In `wrangler.toml`, set `STATS_HOST`, uncomment the routes for your hostnames, then run:
-
-```bash
-npm run deploy
-```
+`setup.sh` creates the D1 database, applies the schema, deploys both workers, generates and sets the secrets (saved to `collector/.secrets.local`, gitignored), and writes the stats URL into `dashboard/config.js`. It is safe to re-run.
 
 ### 3. AWS canary keys (recommended)
 
 On canarytokens.org, create an **AWS keys** token for each bait repo:
-- Webhook: `https://stats.yourname.dev/hooks/canarytoken?secret=<CANARY_WEBHOOK_SECRET>`
+- Webhook: the "Canarytoken webhook URL" that `setup.sh` printed
 - Memo: a unique id such as `aws-001`. It becomes the token id in LeakWatch.
 
 ### 4. Generate and publish a bait repo
 
 ```bash
 python3 bait/leakwatch_bait.py generate \
-  --api-host api.nimbusapi.dev --llm-host llm.nimbusapi.dev \
+  --api-host nimbus-api.<sub>.workers.dev --llm-host nimbus-api.<sub>.workers.dev \
   --strategy history \
   --aws-canary AKIA...:SECRET...:aws-001
 
-export LEAKWATCH_ADMIN_TOKEN=...            # same as the worker secret
+export LEAKWATCH_ADMIN_TOKEN=...            # from collector/.secrets.local
 gh auth login                               # as the bait account
-python3 bait/leakwatch_bait.py publish --name <repo-name> --collector https://stats.yourname.dev
+python3 bait/leakwatch_bait.py publish --name <repo-name> --collector https://leakwatch-stats.<sub>.workers.dev
 ```
 
 `publish` registers the credentials, pushes the repo, then stamps `t0`. Bait repos and their manifests live in `bait/out/`, which is gitignored and never committed here.
@@ -105,13 +97,13 @@ If GitHub push protection blocks the AWS canary key, follow the "allow secret" l
 
 ### 5. Dashboard
 
-Set `window.LEAKWATCH_API` in `dashboard/config.js` to your stats host and enable GitHub Pages (Settings, Pages, source: GitHub Actions). The included workflow deploys `dashboard/`. To preview the layout locally, open `dashboard/index.html?demo`. Demo numbers are synthetic and labeled as such on the page.
+Commit the `dashboard/config.js` that `setup.sh` wrote and enable GitHub Pages (Settings, Pages, source: GitHub Actions). The included workflow deploys `dashboard/`. To preview the layout locally, open `dashboard/index.html?demo`. Demo numbers are synthetic and labeled as such on the page.
 
 ## Local development
 
 ```bash
 cd collector
-printf 'ADMIN_TOKEN=test-admin\nCANARY_WEBHOOK_SECRET=test-canary\n' > .dev.vars
+printf 'ROLE=all\nADMIN_TOKEN=test-admin\nCANARY_WEBHOOK_SECRET=test-canary\n' > .dev.vars
 npm run db:init:local
 npm run dev                                  # http://localhost:8787
 # dashboard: python3 -m http.server -d ../dashboard 8090, then open http://localhost:8090/?api=http://localhost:8787
