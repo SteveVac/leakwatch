@@ -1,0 +1,14 @@
+{
+  "name": "leakwatch-collector",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init:local": "wrangler d1 execute leakwatch --local --file=schema.sql",
+    "db:init": "wrangler d1 execute leakwatch --remote --file=schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.20.0"
+  }
+}

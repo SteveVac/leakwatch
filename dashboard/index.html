@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeakWatch Live</title>
+<meta name="description" content="Live statistics from a credential-leak honeypot on GitHub: how fast leaked secrets get abused, and by whom.">
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #14171c; --muted: #5d6673; --line: #e3e6eb;
+  --accent: #c2410c; --accent-soft: #fbe6da; --ok: #15803d; --bar: #c2410c; --grid: #eceef2;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1013; --panel: #161a1f; --ink: #e8eaed; --muted: #9aa3ae; --line: #252b33;
+    --accent: #fb923c; --accent-soft: #3a2314; --ok: #4ade80; --bar: #fb923c; --grid: #20252c;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1013; --panel: #161a1f; --ink: #e8eaed; --muted: #9aa3ae; --line: #252b33;
+  --accent: #fb923c; --accent-soft: #3a2314; --ok: #4ade80; --bar: #fb923c; --grid: #20252c;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 1180px; margin: 0 auto; padding: 28px 16px 64px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 26px; margin: 0; letter-spacing: -0.01em; }
+h1 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--ok);
+  margin-right: 10px; vertical-align: middle; animation: pulse 2s infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.sub { color: var(--muted); margin: 6px 0 0; max-width: 720px; }
+.meta { color: var(--muted); font-size: 13px; }
+.banner { margin: 18px 0 0; padding: 10px 14px; border-radius: 8px; background: var(--accent-soft);
+  color: var(--ink); font-size: 14px; display: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin: 24px 0; }
+.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.tile .v { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.tile .l { color: var(--muted); font-size: 13px; }
+.tile.hero .v { color: var(--accent); }
+.grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+@media (max-width: 860px) { .grid, .grid2 { grid-template-columns: 1fr; } }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+.card h2 { font-size: 14px; margin: 0 0 12px; font-weight: 600; }
+.card h2 small { color: var(--muted); font-weight: 400; }
+.chart { position: relative; height: 240px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow-x: auto; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; background: var(--accent-soft); }
+.new { animation: flash 2.5s ease-out; }
+@keyframes flash { from { background: var(--accent-soft); } to { background: transparent; } }
+.empty { color: var(--muted); font-size: 13px; padding: 12px 0; }
+footer { margin-top: 28px; color: var(--muted); font-size: 13px; }
+footer a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1><span class="dot" id="dot"></span>LeakWatch</h1>
+      <p class="sub">Credentials are leaked on purpose into public GitHub repositories. Every credential is unique and traceable, and every attempt to use one is recorded. This page shows how fast leaked secrets are found and abused.</p>
+    </div>
+    <div class="meta" id="updated">connecting…</div>
+  </header>
+  <div class="banner" id="banner"></div>
+
+  <section class="tiles">
+    <div class="tile hero"><div class="v" id="t-median">-</div><div class="l">median time from push to first use</div></div>
+    <div class="tile"><div class="v" id="t-fastest">-</div><div class="l">fastest first use</div></div>
+    <div class="tile"><div class="v" id="t-comp">-</div><div class="l">credentials used / leaked</div></div>
+    <div class="tile"><div class="v" id="t-attempts">-</div><div class="l">use attempts</div></div>
+    <div class="tile"><div class="v" id="t-sources">-</div><div class="l">unique source IPs</div></div>
+    <div class="tile"><div class="v" id="t-countries">-</div><div class="l">countries / networks</div></div>
+  </section>
+
+  <section class="grid">
+    <div class="card"><h2>Attempts per hour <small>last 7 days</small></h2><div class="chart"><canvas id="c-timeline"></canvas></div></div>
+    <div class="card"><h2>Where attempts come from</h2><div class="chart"><canvas id="c-countries"></canvas></div></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>Live feed <small>IPs truncated</small></h2>
+      <div class="scroll"><table><thead><tr><th>When</th><th>Credential</th><th>Request</th><th>Origin</th></tr></thead><tbody id="feed"></tbody></table></div></div>
+    <div class="card"><h2>Time to first use, by credential type</h2>
+      <div class="scroll"><table><thead><tr><th>Type</th><th class="num">Leaked</th><th class="num">Used</th><th class="num">Median TTFU</th></tr></thead><tbody id="kinds"></tbody></table></div>
+      <h2 style="margin-top:20px">Top networks</h2>
+      <div class="scroll"><table><thead><tr><th>Network</th><th class="num">ASN</th><th class="num">IPs</th><th class="num">Attempts</th></tr></thead><tbody id="nets"></tbody></table></div></div>
+  </section>
+
+  <section class="grid2">
+    <div class="card"><h2>What attackers call first</h2>
+      <div class="scroll"><table><thead><tr><th>Request</th><th class="num">Count</th></tr></thead><tbody id="paths"></tbody></table></div></div>
+    <div class="card"><h2>Tooling (User-Agent)</h2>
+      <div class="scroll"><table><thead><tr><th>User-Agent</th><th class="num">Count</th></tr></thead><tbody id="uas"></tbody></table></div></div>
+  </section>
+
+  <footer>
+    Passive research honeypot. The leaked credentials grant no real access, and nothing here contacts or targets the sources it records.
+    Background scans with no bait credential, which are not counted above: <span id="scans">-</span>.
+  </footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="config.js"></script>
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const DEMO = params.has("demo");
+  const API = (params.get("api") || window.LEAKWATCH_API || "").replace(/\/$/, "");
+  const REFRESH_MS = 15000;
+  const KIND_LABEL = { "llm-key": "LLM API key", "saas-key": "SaaS API key", "aws-canary": "AWS access key" };
+  const $ = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function dur(ms) {
+    if (ms == null) return "-";
+    const s = Math.round(ms / 1000);
+    if (s < 60) return s + "s";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + "m " + String(s % 60).padStart(2, "0") + "s";
+    const h = Math.floor(m / 60);
+    if (h < 48) return h + "h " + String(m % 60).padStart(2, "0") + "m";
+    return Math.floor(h / 24) + "d " + (h % 24) + "h";
+  }
+  function ago(ts) { return dur(Date.now() - ts) + " ago"; }
+  const n = (x) => (x ?? 0).toLocaleString();
+
+  function banner(text) { const b = $("banner"); b.textContent = text; b.style.display = text ? "block" : "none"; }
+
+  let charts = {};
+  function barChart(id, labels, data, opts = {}) {
+    if (typeof Chart === "undefined") {
+      // Chart library unavailable (CDN blocked): show a text summary so the rest of the page still renders.
+      const canvas = $(id), box = canvas.parentElement;
+      canvas.style.display = "none"; box.style.height = "auto";
+      let p = box.querySelector("p"); if (!p) { p = document.createElement("p"); p.className = "empty"; box.appendChild(p); }
+      const top = labels.map((l, i) => [l, data[i]]).filter(([, v]) => v).sort((a, b) => b[1] - a[1]).slice(0, 6);
+      p.textContent = top.length ? top.map(([l, v]) => `${l}: ${v}`).join(" · ") : "No data yet.";
+      return;
+    }
+    const ink = css("--muted"), grid = css("--grid"), bar = css("--bar");
+    if (charts[id]) {
+      charts[id].data.labels = labels; charts[id].data.datasets[0].data = data; charts[id].update("none"); return;
+    }
+    charts[id] = new Chart($(id), {
+      type: "bar",
+      data: { labels, datasets: [{ data, backgroundColor: bar, borderRadius: 3, maxBarThickness: 28 }] },
+      options: {
+        indexAxis: opts.horizontal ? "y" : "x", maintainAspectRatio: false, animation: false,
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: ink, precision: 0, maxRotation: 0, autoSkip: true, maxTicksLimit: 8 }, grid: { color: opts.horizontal ? grid : "transparent" } },
+          y: { ticks: { color: ink, precision: 0 }, grid: { color: opts.horizontal ? "transparent" : grid } },
+        },
+      },
+    });
+  }
+
+  function rows(id, list, render, empty) {
+    $(id).innerHTML = list.length ? list.map(render).join("") : `<tr><td colspan="4" class="empty">${empty}</td></tr>`;
+  }
+
+  let seen = new Set();
+  function render(stats, feed) {
+    const t = stats.totals;
+    $("t-median").textContent = dur(t.median_ttfu_ms);
+    $("t-fastest").textContent = dur(t.fastest_ttfu_ms);
+    $("t-comp").textContent = `${n(t.tokens_compromised)} / ${n(t.tokens_deployed)}`;
+    $("t-attempts").textContent = n(t.attempts);
+    $("t-sources").textContent = n(t.sources);
+    $("t-countries").textContent = `${n(t.countries)} / ${n(t.networks)}`;
+    $("scans").textContent = n(t.background_scans);
+
+    // Hourly timeline with empty hours filled in.
+    const H = 3600000, end = Math.floor(Date.now() / H) * H, start = end - 167 * H;
+    const map = new Map(stats.timeline.map((r) => [r.bucket, r.n]));
+    const labels = [], data = [];
+    for (let b = start; b <= end; b += H) {
+      const d = new Date(b);
+      labels.push(d.toLocaleDateString(undefined, { weekday: "short" }) + " " + String(d.getHours()).padStart(2, "0") + ":00");
+      data.push(map.get(b) || 0);
+    }
+    barChart("c-timeline", labels, data);
+    barChart("c-countries", stats.countries.map((c) => c.country), stats.countries.map((c) => c.n), { horizontal: true });
+
+    rows("kinds", Object.entries(stats.by_kind), ([k, v]) =>
+      `<tr><td>${esc(KIND_LABEL[k] || k)}</td><td class="num">${v.deployed}</td><td class="num">${v.compromised}</td><td class="num">${dur(v.median_ttfu_ms)}</td></tr>`,
+      "No credentials leaked yet.");
+    rows("nets", stats.networks, (r) =>
+      `<tr><td>${esc(r.as_org || "unknown")}</td><td class="num">${r.asn}</td><td class="num">${n(r.ips)}</td><td class="num">${n(r.n)}</td></tr>`,
+      "Nothing yet.");
+    rows("paths", stats.paths, (r) => `<tr><td class="mono">${esc(r.method)} ${esc(r.path)}</td><td class="num">${n(r.n)}</td></tr>`, "Nothing yet.");
+    rows("uas", stats.user_agents, (r) => `<tr><td class="mono">${esc(r.ua)}</td><td class="num">${n(r.n)}</td></tr>`, "Nothing yet.");
+
+    const fresh = new Set();
+    rows("feed", feed.events, (e) => {
+      const key = e.ts + e.request + e.ip; fresh.add(key);
+      const cls = seen.size && !seen.has(key) ? ' class="new"' : "";
+      return `<tr${cls}><td title="${esc(new Date(e.ts).toISOString())}">${ago(e.ts)}</td>` +
+        `<td><span class="pill">${esc(KIND_LABEL[e.kind] || e.kind)}</span></td>` +
+        `<td class="mono">${esc(e.request || "")}</td>` +
+        `<td>${esc(e.country || "")} <span class="meta">${esc(e.network || "")}</span><br><span class="mono meta">${esc(e.ip || "")}</span></td></tr>`;
+    }, "Waiting for the first bite…");
+    seen = fresh;
+
+    $("updated").textContent = (DEMO ? "demo data · " : "live · ") + "updated " + new Date(stats.generated_at).toLocaleTimeString();
+  }
+
+  async function tick() {
+    try {
+      let s, f;
+      if (DEMO) { [s, f] = demoData(); }
+      else {
+        if (!API) { banner("No collector configured. Set LEAKWATCH_API in config.js, add ?api=https://stats.example.dev, or open with ?demo to preview."); return; }
+        [s, f] = await Promise.all([fetch(API + "/api/stats").then((r) => r.json()), fetch(API + "/api/feed").then((r) => r.json())]);
+      }
+      render(s, f);
+      $("dot").style.background = css("--ok");
+    } catch (e) {
+      $("dot").style.background = css("--accent");
+      $("updated").textContent = "collector unreachable, retrying…";
+    }
+  }
+
+  // Synthetic data for previewing the layout. Clearly labelled on the page and never mixed with real data.
+  function demoData() {
+    banner("DEMO MODE: the numbers below are synthetic and only preview the layout. Remove ?demo to see live data.");
+    let seed = 7; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const now = Date.now(), H = 3600000;
+    const timeline = []; for (let i = 0; i < 168; i++) { const v = Math.floor(r() * r() * 14); if (v) timeline.push({ bucket: Math.floor((now - i * H) / H) * H, n: v }); }
+    const stats = {
+      generated_at: now,
+      totals: { attempts: 1342, sources: 211, countries: 23, networks: 64, tokens_deployed: 36, tokens_compromised: 29,
+        median_ttfu_ms: 252000, fastest_ttfu_ms: 47000, background_scans: 9120 },
+      by_kind: { "aws-canary": { deployed: 12, compromised: 12, median_ttfu_ms: 118000 },
+        "llm-key": { deployed: 12, compromised: 9, median_ttfu_ms: 1460000 }, "saas-key": { deployed: 12, compromised: 8, median_ttfu_ms: 5400000 } },
+      countries: [["US", 412], ["NL", 233], ["DE", 170], ["FR", 121], ["SG", 98], ["RU", 74], ["CN", 66], ["BR", 41], ["IN", 38], ["GB", 31]].map(([country, n]) => ({ country, n })),
+      networks: [["DIGITALOCEAN-ASN", 14061, 38, 301], ["AMAZON-02", 16509, 27, 188], ["OVH SAS", 16276, 19, 142], ["Hetzner Online GmbH", 24940, 17, 120], ["M247 Europe SRL", 9009, 12, 77]]
+        .map(([as_org, asn, ips, n]) => ({ as_org, asn, ips, n })),
+      paths: [["GET", "/v1/models", 512], ["POST", "/v1/chat/completions", 221], ["GET", "/v2/me", 160], ["GET", "/v1/dashboard/billing/subscription", 54]].map(([method, path, n]) => ({ method, path, n })),
+      user_agents: [["python-requests/2.32.3", 402], ["OpenAI/Python 1.51.0", 233], ["aiohttp/3.10.5", 118], ["curl/8.5.0", 61], ["Go-http-client/1.1", 40]].map(([ua, n]) => ({ ua, n })),
+      timeline,
+    };
+    const kinds = ["aws-canary", "llm-key", "saas-key", "llm-key"];
+    const reqFor = { "aws-canary": ["GetCallerIdentity", "ListBuckets"], "llm-key": ["GET /v1/models", "POST /v1/chat/completions"], "saas-key": ["GET /v2/me", "POST /v2/documents"] };
+    const events = Array.from({ length: 12 }, (_, i) => ({ ts: now - i * 97000 - Math.floor(r() * 60000), kind: kinds[i % 4], request: reqFor[kinds[i % 4]][i % 2],
+      country: stats.countries[i % 10].country, network: stats.networks[i % 5].as_org, ip: `${Math.floor(r() * 200) + 20}.${Math.floor(r() * 255)}.x.x` }));
+    return [stats, { generated_at: now, events }];
+  }
+
+  tick();
+  setInterval(tick, REFRESH_MS);
+})();
+</script>
+</body>
+</html>

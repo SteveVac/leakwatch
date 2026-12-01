@@ -1,0 +1,31 @@
+name = "leakwatch-collector"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+# Route BOTH hostnames to this worker in the Cloudflare dashboard (or with [[routes]] below):
+#   - the bait host(s) that appear in leaked code, e.g. api.nimbusapi.dev / llm.nimbusapi.dev
+#   - the stats host the dashboard talks to, e.g. stats.yourname.dev
+# Use an unrelated-looking domain for the bait host so the trap is not obvious.
+#
+# [[routes]]
+# pattern = "api.nimbusapi.dev"
+# custom_domain = true
+# [[routes]]
+# pattern = "stats.yourname.dev"
+# custom_domain = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "leakwatch"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[vars]
+# Hostname that serves /api/*, /admin/* and /hooks/*. Every other host is treated as trap surface.
+# Leave empty only for local development (then every host serves everything).
+STATS_HOST = ""
+# Origin allowed to read /api/* (your dashboard, e.g. https://yourname.github.io). "*" is fine: the data is public aggregates.
+ALLOWED_ORIGIN = "*"
+
+# Secrets (set with `npx wrangler secret put <NAME>`):
+#   ADMIN_TOKEN            - bearer token the bait tool uses to register credentials
+#   CANARY_WEBHOOK_SECRET  - shared secret appended to the canarytokens.org webhook URL
