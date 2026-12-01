@@ -22,7 +22,14 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses SHA-256 git objects, which actions/checkout cannot fetch.
+      # A plain git clone detects the object format from the server.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME}" \
+            "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
