@@ -18,7 +18,7 @@ ALLOWED_ORIGIN = "*"
 [[d1_databases]]
 binding = "DB"
 database_name = "leakwatch"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "87265fd0-8e13-4a41-8282-90897192a413"
 
 [env.stats]
 name = "leakwatch-stats"
@@ -31,7 +31,7 @@ ALLOWED_ORIGIN = "*"
 [[env.stats.d1_databases]]
 binding = "DB"
 database_name = "leakwatch"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "87265fd0-8e13-4a41-8282-90897192a413"
 
 # Secrets for the stats worker (`npx wrangler secret put <NAME> --env stats`):
 #   ADMIN_TOKEN            - bearer token the bait tool uses to register credentials
